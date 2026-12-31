@@ -44,6 +44,8 @@
 
 ## 🚀 Hướng Dẫn Cài Đặt & Chạy Cục Bộ
 
+Cần Node.js 22. Ứng dụng hỗ trợ Chrome, Edge, Firefox từ bản 111 và Safari từ bản 16.4. Riêng tab video cần trình duyệt có WebCodecs (Firefox từ bản 130 trên máy tính).
+
 ### 1. Cài đặt dependencies:
 ```bash
 npm install
