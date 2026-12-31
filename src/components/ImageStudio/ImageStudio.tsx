@@ -48,6 +48,8 @@ export function ImageStudio() {
   const [quality, setQuality] = useState<number>(90);
   const [applyPixelHygiene, setApplyPixelHygiene] = useState<boolean>(true);
 
+  const [removeLogo, setRemoveLogo] = useState<boolean>(true);
+
   // AI Cloaking settings
   const [grainIntensity, setGrainIntensity] = useState<number>(3); // 3% default natural grain
   const [cameraProfile, setCameraProfile] = useState<CameraProfileKey>("sony-a7iv");
@@ -130,6 +132,7 @@ export function ImageStudio() {
       const result = await processImage(
         imageSrc,
         {
+          removeLogo,
           cropArea: croppedAreaPixels,
           targetWidth: targetWidth > 0 ? targetWidth : undefined,
           targetHeight: targetHeight > 0 ? targetHeight : undefined,
@@ -221,7 +224,7 @@ export function ImageStudio() {
             Chọn ảnh hoặc kéo thả vào đây
           </p>
           <p className="text-xs text-zinc-400 mb-3">
-            Hỗ trợ PNG, JPG, WebP, AVIF &middot; Tự động xóa C2PA, EXIF
+            Hỗ trợ PNG, JPG, WebP, AVIF &middot; Tự động xóa logo Gemini, C2PA, EXIF
           </p>
 
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-zinc-100 text-zinc-600 text-xs font-medium border border-zinc-200/80">
@@ -405,6 +408,16 @@ export function ImageStudio() {
                   </span>
                 </div>
 
+                <label className="flex items-center gap-2 cursor-pointer select-none text-zinc-700">
+                  <input
+                    type="checkbox"
+                    checked={removeLogo}
+                    onChange={(e) => setRemoveLogo(e.target.checked)}
+                    className="rounded text-zinc-900 accent-zinc-900"
+                  />
+                  <span className="text-[11px] font-medium">Xóa logo Gemini ở góc ảnh</span>
+                </label>
+
                 {/* 1. Fake Camera EXIF Profile */}
                 <div className="space-y-1.5 bg-zinc-50 p-2.5 rounded-lg border border-zinc-200/70">
                   <div className="flex items-center justify-between">
@@ -526,7 +539,7 @@ export function ImageStudio() {
                   {isProcessing ? (
                     <>
                       <RotateCw className="h-3.5 w-3.5 animate-spin" />
-                      <span>Đang nén...</span>
+                      <span>Đang xử lý...</span>
                     </>
                   ) : (
                     <>
@@ -544,6 +557,14 @@ export function ImageStudio() {
                       <span>Sau: <strong className="font-mono text-zinc-900">{formatBytes(processedResult.newSize)}</strong></span>
                       <span className="font-bold text-emerald-700">-{processedResult.savedPercentage}%</span>
                     </div>
+
+                    {removeLogo && (
+                      <p className={processedResult.logoRemoved ? "text-emerald-700" : "text-zinc-500"}>
+                        {processedResult.logoRemoved
+                          ? "Đã xóa logo Gemini."
+                          : "Không tìm thấy logo Gemini trong ảnh này."}
+                      </p>
+                    )}
 
                     <button
                       type="button"

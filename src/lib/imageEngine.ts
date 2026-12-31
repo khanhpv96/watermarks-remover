@@ -4,6 +4,7 @@
  */
 
 import { CameraProfileKey, injectExifToJpegBlob } from "./exifEngine";
+import { removeGeminiLogo } from "./geminiLogoEngine";
 
 export type ExportFormat = "image/avif" | "image/webp" | "image/png" | "image/jpeg";
 
@@ -15,6 +16,7 @@ export interface CropArea {
 }
 
 export interface ProcessImageOptions {
+  removeLogo?: boolean; // Detects and removes the visible Gemini sparkle logo
   cropArea?: CropArea | null;
   targetWidth?: number;
   targetHeight?: number;
@@ -27,6 +29,7 @@ export interface ProcessImageOptions {
 }
 
 export interface ProcessResult {
+  logoRemoved: boolean;
   blob: Blob;
   dataUrl: string;
   width: number;
@@ -64,6 +67,11 @@ export async function processImage(
   originalFileSize: number = 0
 ): Promise<ProcessResult> {
   const img = typeof imageSource === "string" ? await createImage(imageSource) : imageSource;
+
+  // Logo detection depends on the original dimensions, so it runs before crop and resize
+  const { image: source, removed: logoRemoved } = options.removeLogo
+    ? await removeGeminiLogo(img)
+    : { image: img, removed: false };
 
   // 1. Calculate Crop Source Coordinates
   let cropX = options.cropArea?.x ?? 0;
@@ -106,7 +114,7 @@ export async function processImage(
   }
 
   // Draw cropped and scaled image onto clean canvas
-  ctx.drawImage(img, cropX, cropY, cropW, cropH, 0, 0, finalWidth, finalHeight);
+  ctx.drawImage(source, cropX, cropY, cropW, cropH, 0, 0, finalWidth, finalHeight);
 
   // 4. Analog Film Grain / Sensor Noise (Luminance-aware, khử chất bóng nhựa AI & bẻ gãy SynthID)
   if (options.grainIntensity && options.grainIntensity > 0) {
@@ -169,6 +177,7 @@ export async function processImage(
               const dataUrl = URL.createObjectURL(fallbackBlob);
               const saved = originalFileSize > 0 ? Math.max(0, Math.round(((originalFileSize - fallbackBlob.size) / originalFileSize) * 100)) : 0;
               resolve({
+                logoRemoved,
                 blob: fallbackBlob,
                 dataUrl,
                 width: finalWidth,
@@ -199,6 +208,7 @@ export async function processImage(
         const saved = originalFileSize > 0 ? Math.max(0, Math.round(((originalFileSize - finalBlob.size) / originalFileSize) * 100)) : 0;
 
         resolve({
+          logoRemoved,
           blob: finalBlob,
           dataUrl,
           width: finalWidth,

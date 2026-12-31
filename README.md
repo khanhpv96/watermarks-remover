@@ -10,6 +10,7 @@
 - **Nạp ảnh linh hoạt**: Chọn tệp từ máy, kéo thả trực tiếp hoặc bấm `Ctrl + V` / `Cmd + V` để paste ảnh chụp màn hình từ clipboard.
 - **Cắt ảnh (Crop Presets)**: Hỗ trợ các tỉ lệ chuẩn: `Tự do`, `1:1` (Avatar/Vuông), `16:9` (YouTube/Cover), `9:16` (Story/TikTok/Reels), `4:3`, `3:2`.
 - **Resize & Tỷ lệ khung hình**: Tùy chỉnh chiều rộng/cao, bật/tắt khóa tỷ lệ (Aspect Ratio Lock), nút scale nhanh (25%, 50%, 75%, 100%, 200%).
+- **Xóa logo Gemini (✦)**: Tự nhận diện và khôi phục vùng ảnh dưới logo trước khi cắt/resize. Cần ảnh gốc chưa cắt hoặc đổi kích thước.
 - **Xóa 100% Metadata & Watermark AI**: Tự động triệt tiêu vĩnh viễn mọi khối `C2PA`, `EXIF`, `XMP`, `JUMB` qua Canvas raw pixel engine.
 - **Pixel Jitter**: Tùy chọn phân tán vi nhiễu vô hình để vô hiệu hóa chữ ký điểm ảnh sinh bởi AI steganography.
 - **Nén & Xuất đa định dạng**: Chuyển đổi sang **AVIF**, **WebP**, **PNG**, **JPG** kèm thanh trượt điều chỉnh chất lượng và tính toán % dung lượng tiết kiệm.
@@ -17,7 +18,15 @@
 
 ---
 
-### 📝 Tab 2: Studio Làm sạch & Chuyển đổi Content
+### 🎬 Tab 2: Xóa logo video Gemini / Veo
+- Tự nhận diện logo ✦ hoặc chữ "Veo", xử lý từng khung hình và xuất MP4 (H.264) mới, giữ nguyên âm thanh.
+- File xuất ra không còn khối `C2PA` và metadata của video gốc.
+- Chạy hoàn toàn trong trình duyệt bằng WebCodecs, tăng tốc bằng WebGPU nếu có; nên dùng Chrome hoặc Edge bản mới.
+- Có thể còn vệt mờ khi logo hiện đậm trên nền tối. Watermark ẩn SynthID không nằm trong phạm vi xử lý.
+
+---
+
+### 📝 Tab 3: Studio Làm sạch & Chuyển đổi Content
 - **Hỗ trợ đa định dạng**: Văn bản thô (Plain Text), Markdown (`.md`), và HTML (`.html`).
 - **Phát hiện ký tự ẩn AI (Live Visualizer)**:
   - Zero-width spaces (`U+200B..200D`, `U+FEFF`, `U+2060`, `U+00AD`).
@@ -50,6 +59,13 @@ Mở trình duyệt tại [http://localhost:3000](http://localhost:3000)
 ```bash
 npm run build
 ```
+
+---
+
+## 📦 Mã nguồn bên thứ ba
+- `src/lib/gemini-watermark-remover/`: chép nguyên trạng các module cần dùng từ [GargantuaX/gemini-watermark-remover](https://github.com/GargantuaX/gemini-watermark-remover) (MIT), commit `3343ce95c63cacb07cf146e21060b48da5fd06ed`. Không sửa trực tiếp; muốn cập nhật thì chép lại từ commit mới.
+- `public/models/allenk-fdncnn/`: mô hình khử nhiễu từ [allenk/GeminiWatermarkTool](https://github.com/allenk/GeminiWatermarkTool) (MIT).
+- `public/onnxruntime/`: `onnxruntime-web@1.26.0` (MIT).
 
 ---
 

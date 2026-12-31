@@ -66,14 +66,13 @@ export function BeforeAfterSlider({
 
       {/* Foreground Clipped Image: Original */}
       <div
-        className="absolute inset-0 overflow-hidden pointer-events-none"
-        style={{ width: `${sliderPosition}%` }}
+        className="absolute inset-0 pointer-events-none"
+        style={{ clipPath: `inset(0 ${100 - sliderPosition}% 0 0)` }}
       >
         <img
           src={originalUrl}
           alt="Original"
-          className="absolute inset-0 w-full h-full object-contain pointer-events-none max-w-none"
-          style={{ width: containerRef.current ? `${containerRef.current.clientWidth}px` : "100%" }}
+          className="absolute inset-0 w-full h-full object-contain pointer-events-none"
         />
         <div className="absolute bottom-3 left-3 bg-zinc-800/80 backdrop-blur-md text-zinc-200 text-[11px] font-medium px-2.5 py-1 rounded-full shadow-sm z-10">
           {originalLabel}
