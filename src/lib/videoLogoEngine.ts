@@ -15,7 +15,6 @@ export interface VideoLogoResult {
   blob: Blob;
   width: number;
   height: number;
-  duration: number;
   logoKind: "sparkle" | "veo-text";
   hasAudio: boolean;
   audioKept: boolean;
@@ -33,6 +32,11 @@ export class VideoLogoError extends Error {
 const VIDEO_BITRATE = 12_000_000;
 const DEFAULT_DENOISE_SIGMA = 75;
 const DETECT_SHARE = 0.12;
+/**
+ * The engine accepts sparkle matches from 0.18, which some clips without a logo also reach.
+ * Sample clips scored at most 0.20 without a logo and at least 0.59 with one.
+ */
+const MIN_SPARKLE_CONFIDENCE = 0.4;
 
 // ONNX Runtime is served from public/ because the Next.js bundler cannot process its import.meta usage.
 const ORT_WASM_URL = "/onnxruntime/ort.wasm.min.mjs";
@@ -57,6 +61,21 @@ interface RuntimeProfile {
 type DenoiseRuntime = { executionProvider: string };
 
 const runtimeCache = new Map<string, Promise<DenoiseRuntime>>();
+/** A failed ONNX Runtime module stays broken, so each reset loads a fresh copy under a new URL. */
+let runtimeGeneration = 0;
+
+function resetRuntimes() {
+  runtimeCache.clear();
+  runtimeGeneration++;
+}
+
+function withGeneration(url: string): string {
+  return `${url}?v=${runtimeGeneration}`;
+}
+
+function importOrt(url: string) {
+  return import(/* webpackIgnore: true */ withGeneration(url));
+}
 
 export function isVideoProcessingSupported(): boolean {
   return typeof VideoEncoder !== "undefined" && typeof VideoDecoder !== "undefined";
@@ -85,26 +104,26 @@ async function createRuntime(profile: RuntimeProfile): Promise<DenoiseRuntime> {
 
   if ("gpu" in navigator) {
     try {
-      const ort = await import(/* webpackIgnore: true */ ORT_WEBGPU_URL);
+      const ort = await importOrt(ORT_WEBGPU_URL);
       return await createAllenkFdncnnOnnxRuntime({
         ...shapes,
         ort,
         modelBytes,
         executionProvider: "webgpu",
-        wasmPaths: WEBGPU_PATHS,
+        wasmPaths: { ...WEBGPU_PATHS, mjs: withGeneration(WEBGPU_PATHS.mjs) },
       } as never);
     } catch (error) {
       console.warn("WebGPU unavailable, falling back to WASM:", error);
     }
   }
 
-  const ort = await import(/* webpackIgnore: true */ ORT_WASM_URL);
+  const ort = await importOrt(ORT_WASM_URL);
   return createAllenkFdncnnOnnxRuntime({
     ...shapes,
     ort,
     modelBytes,
     executionProvider: "wasm",
-    wasmPaths: WASM_PATHS,
+    wasmPaths: { ...WASM_PATHS, mjs: withGeneration(WASM_PATHS.mjs) },
   } as never);
 }
 
@@ -113,9 +132,19 @@ function getRuntime(profile: RuntimeProfile): Promise<DenoiseRuntime> {
   if (!runtime) {
     runtime = createRuntime(profile);
     runtimeCache.set(profile.id, runtime);
-    runtime.catch(() => runtimeCache.delete(profile.id));
+    runtime.catch(resetRuntimes);
   }
   return runtime;
+}
+
+/** Stops waiting when aborted. The download itself continues, so the next attempt can use it. */
+function waitUnlessAborted<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(signal.reason);
+    if (signal.aborted) return onAbort();
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
+  });
 }
 
 export async function removeVideoLogo(
@@ -140,18 +169,19 @@ export async function removeVideoLogo(
       onProgress({ stage: "detect", progress: progress * DETECT_SHARE }),
   } as any);
   const { detection, metadata } = detected;
-  if (!detection?.isConfident) throw new VideoLogoError("logo-not-found");
+  const isVeoText = detection?.watermarkKind === "veo-text";
+  const isReliable =
+    detection?.isConfident && (isVeoText || detection.summary.best.meanConfidence >= MIN_SPARKLE_CONFIDENCE);
+  if (!isReliable) throw new VideoLogoError("logo-not-found");
 
   const preset: any = presets.getAutomaticVideoPresetConfig(detection, metadata);
   const profile = profiles.resolveAllenkFdncnnRuntimeProfile(detection.position) as RuntimeProfile;
-  const isVeoText = detection.watermarkKind === "veo-text";
   const cleanup = isVeoText ? detection.template?.cleanup : undefined;
 
   let runtime: DenoiseRuntime | null = null;
   if (preset.denoiseBackend === exporter.VIDEO_DENOISE_BACKENDS.ALLENK_FDNCNN_BROWSER_SPIKE) {
     onProgress({ stage: "model", progress: DETECT_SHARE });
-    runtime = await getRuntime(profile);
-    signal.throwIfAborted();
+    runtime = await waitUnlessAborted(getRuntime(profile), signal);
   }
 
   const result: any = await exporter.removeGeminiVideoWatermark(file, {
@@ -176,14 +206,17 @@ export async function removeVideoLogo(
         onProgress({ stage: "export", progress: DETECT_SHARE + progress * (1 - DETECT_SHARE) });
       }
     },
-  } as any);
+  } as any).catch((error: unknown) => {
+    // The GPU device may have been lost, so do not reuse this runtime on the next attempt.
+    if (runtime && !signal.aborted) resetRuntimes();
+    throw error;
+  });
   /* eslint-enable @typescript-eslint/no-explicit-any */
 
   return {
     blob: result.blob,
     width: metadata.width,
     height: metadata.height,
-    duration: metadata.duration,
     logoKind: isVeoText ? "veo-text" : "sparkle",
     hasAudio: result.audioSkipReason !== "no-audio-track",
     audioKept: result.audioCopied === true,

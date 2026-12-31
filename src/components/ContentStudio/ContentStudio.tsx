@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo, useCallback } from "react";
+import React, { useState, useMemo, useCallback, useEffect } from "react";
 import {
   Code,
   Sparkles,
@@ -25,6 +25,8 @@ import {
 import {
   htmlToMarkdown,
   markdownToHtml,
+  textToHtml,
+  toSafePreviewHtml,
 } from "@/lib/formatConverter";
 
 export type ContentFormat = "text" | "markdown" | "html";
@@ -52,6 +54,9 @@ export function ContentStudio() {
   // UI state
   const [isCopied, setIsCopied] = useState<boolean>(false);
   const [selectedFinding, setSelectedFinding] = useState<Finding | null>(null);
+
+  // A selected finding belongs to the text it was found in
+  useEffect(() => setSelectedFinding(null), [inputText]);
 
   // Live Inspection
   const inspection: InspectionReport = useMemo(() => {
@@ -86,7 +91,7 @@ export function ContentStudio() {
   // Clean Action
   const handleClean = useCallback(() => {
     if (!inputText) return;
-    const { cleaned } = cleanText(inputText, cleanOptions);
+    const { cleaned } = cleanText(inputText, cleanOptions, inputFormat === "html");
     setOutputText(cleaned);
     setOutputFormat(inputFormat);
   }, [inputText, cleanOptions, inputFormat]);
@@ -94,7 +99,7 @@ export function ContentStudio() {
   // Convert Actions
   const handleConvertToMarkdown = () => {
     if (!inputText) return;
-    const { cleaned } = cleanText(inputText, cleanOptions);
+    const { cleaned } = cleanText(inputText, cleanOptions, inputFormat === "html");
     const md = inputFormat === "html" ? htmlToMarkdown(cleaned) : cleaned;
     setOutputText(md);
     setOutputFormat("markdown");
@@ -102,7 +107,7 @@ export function ContentStudio() {
 
   const handleConvertToHtml = () => {
     if (!inputText) return;
-    const { cleaned } = cleanText(inputText, cleanOptions);
+    const { cleaned } = cleanText(inputText, cleanOptions, inputFormat === "html");
     const html = inputFormat === "markdown" || inputFormat === "text" ? markdownToHtml(cleaned) : cleaned;
     setOutputText(html);
     setOutputFormat("html");
@@ -118,7 +123,7 @@ export function ContentStudio() {
     if (outputFormat === "markdown") {
       htmlPayload = markdownToHtml(outputText);
     } else if (outputFormat === "text") {
-      htmlPayload = `<p>${outputText.replace(/\n\n/g, "</p><p>").replace(/\n/g, "<br/>")}</p>`;
+      htmlPayload = textToHtml(outputText);
     }
 
     try {
@@ -138,9 +143,13 @@ export function ContentStudio() {
       setIsCopied(true);
       setTimeout(() => setIsCopied(false), 2000);
     } catch {
-      await navigator.clipboard.writeText(outputText);
-      setIsCopied(true);
-      setTimeout(() => setIsCopied(false), 2000);
+      try {
+        await navigator.clipboard.writeText(outputText);
+        setIsCopied(true);
+        setTimeout(() => setIsCopied(false), 2000);
+      } catch {
+        alert("Trình duyệt không cho phép sao chép. Hãy chọn nội dung và nhấn Ctrl + C.");
+      }
     }
   };
 
@@ -160,6 +169,7 @@ export function ContentStudio() {
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
+    URL.revokeObjectURL(url);
   };
 
   // Quick sample with HTML formatting & AI characters
@@ -181,16 +191,13 @@ export function ContentStudio() {
   // Formatted HTML for Preview
   const inputRenderedHtml = useMemo(() => {
     if (!inputText) return "";
-    if (inputFormat === "markdown") return markdownToHtml(inputText);
-    if (inputFormat === "text") return `<p>${inputText.replace(/\n\n/g, "</p><p>").replace(/\n/g, "<br/>")}</p>`;
-    return inputText;
+    return toSafePreviewHtml(inputFormat === "markdown" ? markdownToHtml(inputText) : inputText);
   }, [inputText, inputFormat]);
 
   const outputRenderedHtml = useMemo(() => {
     if (!outputText) return "";
-    if (outputFormat === "markdown") return markdownToHtml(outputText);
-    if (outputFormat === "text") return `<p>${outputText.replace(/\n\n/g, "</p><p>").replace(/\n/g, "<br/>")}</p>`;
-    return outputText;
+    if (outputFormat === "text") return textToHtml(outputText);
+    return toSafePreviewHtml(outputFormat === "markdown" ? markdownToHtml(outputText) : outputText);
   }, [outputText, outputFormat]);
 
   return (

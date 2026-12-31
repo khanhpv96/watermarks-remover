@@ -60,7 +60,23 @@ export function ImageStudio() {
   const [processedResult, setProcessedResult] = useState<ProcessResult | null>(null);
   const [isDraggingOver, setIsDraggingOver] = useState<boolean>(false);
 
+  const [forceLogoRemoval, setForceLogoRemoval] = useState<boolean>(false);
+
   const fileInputRef = useRef<HTMLInputElement>(null);
+  // Identifies the latest file being read, so that slower reads of earlier files are ignored
+  const loadIdRef = useRef(0);
+  // Belongs to the displayed image. Aborting it stops the work that is still running for that image
+  const imageControllerRef = useRef(new AbortController());
+
+  const discardCurrentWork = useCallback(() => {
+    loadIdRef.current++;
+    imageControllerRef.current.abort();
+    imageControllerRef.current = new AbortController();
+    setIsProcessing(false);
+  }, []);
+
+  useEffect(() => discardCurrentWork, [discardCurrentWork]);
+  useEffect(() => () => { if (processedResult) URL.revokeObjectURL(processedResult.dataUrl); }, [processedResult]);
 
   // Helper to load image file
   const handleLoadImageFile = useCallback((file: File) => {
@@ -69,11 +85,20 @@ export function ImageStudio() {
       return;
     }
 
+    const loadId = ++loadIdRef.current;
+    const handleReadError = () => {
+      if (loadId === loadIdRef.current) alert("Không đọc được ảnh này. Tệp có thể bị hỏng hoặc trình duyệt không hỗ trợ định dạng.");
+    };
+
     const reader = new FileReader();
+    reader.onerror = handleReadError;
     reader.onload = () => {
       const result = reader.result as string;
       const img = new Image();
+      img.onerror = handleReadError;
       img.onload = () => {
+        if (loadId !== loadIdRef.current) return;
+        discardCurrentWork();
         setImageSrc(result);
         const nameWithoutExt = file.name.replace(/\.[^/.]+$/, "");
         setOriginalFile({
@@ -88,11 +113,12 @@ export function ImageStudio() {
         setCroppedAreaPixels(null);
         setCropAspectType("free");
         setProcessedResult(null);
+        setForceLogoRemoval(false);
       };
       img.src = result;
     };
     reader.readAsDataURL(file);
-  }, []);
+  }, [discardCurrentWork]);
 
   // Global Clipboard paste listener
   useEffect(() => {
@@ -113,10 +139,8 @@ export function ImageStudio() {
   const handleApplyCrop = (area: Area | null, aspect: AspectRatioType) => {
     setCroppedAreaPixels(area);
     setCropAspectType(aspect);
-    if (area) {
-      setTargetWidth(area.width);
-      setTargetHeight(area.height);
-    }
+    setTargetWidth(area?.width ?? originalFile?.width ?? 0);
+    setTargetHeight(area?.height ?? originalFile?.height ?? 0);
   };
 
   const handleApplyResize = (w: number, h: number) => {
@@ -124,15 +148,19 @@ export function ImageStudio() {
     setTargetHeight(h);
   };
 
-  const handleProcess = async () => {
+  const handleProcess = async (force: boolean) => {
     if (!imageSrc || !originalFile) return;
+    const { signal } = imageControllerRef.current;
+    setForceLogoRemoval(force);
     setIsProcessing(true);
 
     try {
       const result = await processImage(
         imageSrc,
         {
+          signal,
           removeLogo,
+          forceLogoRemoval: force,
           cropArea: croppedAreaPixels,
           targetWidth: targetWidth > 0 ? targetWidth : undefined,
           targetHeight: targetHeight > 0 ? targetHeight : undefined,
@@ -146,12 +174,17 @@ export function ImageStudio() {
         originalFile.size
       );
 
+      if (signal.aborted) {
+        URL.revokeObjectURL(result.dataUrl);
+        return;
+      }
       setProcessedResult(result);
     } catch (err) {
+      if (signal.aborted) return;
       console.error(err);
       alert("Đã xảy ra lỗi trong quá trình xử lý ảnh.");
     } finally {
-      setIsProcessing(false);
+      if (!signal.aborted) setIsProcessing(false);
     }
   };
 
@@ -167,18 +200,16 @@ export function ImageStudio() {
     if (!processedResult) return;
     const a = document.createElement("a");
     a.href = processedResult.dataUrl;
-
-    const slugName = slugifyFileName(customFileName || originalFile?.name.replace(/\.[^/.]+$/, "") || "image");
-    const ext = getExtension(processedResult.format);
-
-    a.download = `${slugName}.${ext}`;
+    a.download = downloadName;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
   };
 
   const currentExt = getExtension(exportFormat);
-  const previewCleanName = `${slugifyFileName(customFileName || "image")}.${currentExt}`;
+  const cleanName = slugifyFileName(customFileName || originalFile?.name.replace(/\.[^/.]+$/, "") || "image");
+  const previewCleanName = `${cleanName}.${currentExt}`;
+  const downloadName = processedResult ? `${cleanName}.${getExtension(processedResult.format)}` : previewCleanName;
 
   return (
     <div className="space-y-4">
@@ -251,6 +282,7 @@ export function ImageStudio() {
 
                 <button
                   onClick={() => {
+                    discardCurrentWork();
                     setImageSrc(null);
                     setProcessedResult(null);
                   }}
@@ -532,7 +564,7 @@ export function ImageStudio() {
                 {/* Process Action Button */}
                 <button
                   type="button"
-                  onClick={handleProcess}
+                  onClick={() => handleProcess(forceLogoRemoval)}
                   disabled={isProcessing}
                   className="w-full py-2 px-4 bg-zinc-900 hover:bg-zinc-800 active:scale-[0.98] disabled:opacity-50 text-white rounded-md font-medium text-xs transition-all shadow-xs flex items-center justify-center gap-1.5"
                 >
@@ -558,11 +590,29 @@ export function ImageStudio() {
                       <span className="font-bold text-emerald-700">-{processedResult.savedPercentage}%</span>
                     </div>
 
-                    {removeLogo && (
-                      <p className={processedResult.logoRemoved ? "text-emerald-700" : "text-zinc-500"}>
-                        {processedResult.logoRemoved
-                          ? "Đã xóa logo Gemini."
-                          : "Không tìm thấy logo Gemini trong ảnh này."}
+                    {processedResult.logoStatus === "removed" && (
+                      <p className="text-emerald-700">Đã xóa logo Gemini.</p>
+                    )}
+                    {processedResult.logoStatus === "none" && (
+                      <p className="text-zinc-500">Không tìm thấy logo Gemini trong ảnh này.</p>
+                    )}
+                    {removeLogo && processedResult.logoStatus === "uncertain" && (
+                      <div className="flex items-center justify-between gap-2 text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-2.5 py-1.5">
+                        <span>Không chắc ảnh có logo nên chưa sửa. Nếu bạn thấy logo ✦ ở góc phải dưới, hãy bấm xóa.</span>
+                        <button
+                          type="button"
+                          onClick={() => handleProcess(true)}
+                          disabled={isProcessing}
+                          className="shrink-0 font-semibold underline hover:text-amber-950 disabled:opacity-50"
+                        >
+                          Xóa logo
+                        </button>
+                      </div>
+                    )}
+                    {processedResult.format !== processedResult.requestedFormat && (
+                      <p className="text-amber-800">
+                        Trình duyệt này không xuất được {getExtension(processedResult.requestedFormat).toUpperCase()} nên ảnh
+                        được lưu dạng {getExtension(processedResult.format).toUpperCase()}.
                       </p>
                     )}
 
@@ -572,7 +622,7 @@ export function ImageStudio() {
                       className="w-full py-2 px-3 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white rounded-md font-medium text-xs transition-all shadow-xs flex items-center justify-center gap-1.5"
                     >
                       <Download className="h-3.5 w-3.5" />
-                      <span>Tải về ({previewCleanName})</span>
+                      <span className="truncate">Tải về ({downloadName})</span>
                     </button>
                   </div>
                 )}
@@ -585,6 +635,8 @@ export function ImageStudio() {
             isOpen={isCropModalOpen}
             onClose={() => setIsCropModalOpen(false)}
             imageSrc={imageSrc}
+            imageWidth={originalFile?.width || 1}
+            imageHeight={originalFile?.height || 1}
             initialCropArea={croppedAreaPixels}
             onApplyCrop={handleApplyCrop}
           />

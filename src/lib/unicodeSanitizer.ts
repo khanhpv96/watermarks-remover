@@ -528,6 +528,76 @@ export function segmentTextWithFindings(text: string): TextSegment[] {
   return segments;
 }
 
+/** Scripts, styles and comments (including WordPress block comments) hold code or JSON, where an entity is not decoded. */
+const HTML_CODE_SECTIONS = /<(script|style)\b[\s\S]*?<\/\1\s*>|<!--[\s\S]*?-->/gi;
+
+/** Characters that NFKC turns into < > & " or ' */
+const MARKUP_LOOKALIKES = /[\uFE60\uFE64\uFE65\uFF02\uFF06\uFF07\uFF1C\uFF1E]/;
+
+/** The same characters plus the backslash lookalikes, which would break JSON inside code sections */
+const CODE_LOOKALIKES = /([\uFE60\uFE64\uFE65\uFE68\uFF02\uFF06\uFF07\uFF1C\uFF1E\uFF3C])/;
+
+/**
+ * Tracks the position inside HTML markup, so that a replacement character never turns into markup itself.
+ * Example: a curly quote inside alt="..." must become &quot; instead of ending the attribute.
+ */
+class HtmlReplacementEscaper {
+  private inTag = false;
+  private delimiter: string | null = null;
+  private openedByReplacement = false;
+  private readonly codeSections: { start: number; end: number }[];
+
+  constructor(text: string) {
+    this.codeSections = Array.from(text.matchAll(HTML_CODE_SECTIONS), (match) => ({
+      start: match.index ?? 0,
+      end: (match.index ?? 0) + match[0].length,
+    }));
+  }
+
+  /** Expects increasing indexes. */
+  isInCode(index: number): boolean {
+    while (this.codeSections.length > 0 && index >= this.codeSections[0].end) this.codeSections.shift();
+    return this.codeSections.length > 0 && index >= this.codeSections[0].start;
+  }
+
+  /** Copies a source character. A "<" that opens no tag is escaped, since cleaning the next character could make it one. */
+  copy(char: string, next: string = ""): string {
+    if (!this.inTag) {
+      this.inTag = char === "<" && /[a-z/]/i.test(next);
+      if (char === "<" && !/[a-z/!?]/i.test(next)) return "&lt;";
+    } else if (this.delimiter) {
+      if (char === this.delimiter) this.delimiter = null;
+    } else if (char === '"' || char === "'") {
+      this.delimiter = char;
+      this.openedByReplacement = false;
+    } else if (char === ">") {
+      this.inTag = false;
+    }
+    return char;
+  }
+
+  /** Returns the form of a replacement character that is safe at the current position. */
+  escape(replacement: string): string {
+    if (this.inTag && (replacement === '"' || replacement === "'")) {
+      if (!this.delimiter) {
+        this.delimiter = replacement;
+        this.openedByReplacement = true;
+        return replacement;
+      }
+      if (this.delimiter !== replacement) return replacement;
+      if (this.openedByReplacement) {
+        this.delimiter = null;
+        return replacement;
+      }
+      return replacement === '"' ? "&quot;" : "&#39;";
+    }
+    if (replacement === "<") return "&lt;";
+    if (replacement === ">") return "&gt;";
+    if (replacement === "&") return "&amp;";
+    return replacement;
+  }
+}
+
 export function cleanText(
   text: string,
   options: CleanOptions = {
@@ -539,14 +609,18 @@ export function cleanText(
     normalizeFullwidth: true,
     replaceConfusables: true,
     nfkcNormalize: true,
-  }
+  },
+  isHtml: boolean = false
 ): { cleaned: string; removedCount: number } {
+  const html = isHtml ? new HtmlReplacementEscaper(text) : null;
+  const escape = (replacement: string) => html?.escape(replacement) ?? replacement;
   let result = "";
   let removedCount = 0;
 
   for (let i = 0; i < text.length; i++) {
     const cp = text.codePointAt(i);
     if (cp === undefined) continue;
+    const isCode = html?.isInCode(i) ?? false;
 
     if (options.stripInvisibles !== false && STRIP_CODEPOINTS.has(cp)) {
       removedCount++;
@@ -556,20 +630,25 @@ export function cleanText(
     } else if (options.normalizeDashes !== false && DASH_HOMOGLYPHS.has(cp)) {
       result += DASH_HOMOGLYPHS.get(cp);
       removedCount++;
-    } else if (options.normalizeQuotes !== false && QUOTE_HOMOGLYPHS.has(cp)) {
-      result += QUOTE_HOMOGLYPHS.get(cp);
+    } else if (!isCode && options.normalizeQuotes !== false && QUOTE_HOMOGLYPHS.has(cp)) {
+      result += escape(QUOTE_HOMOGLYPHS.get(cp) ?? "");
       removedCount++;
     } else if (options.normalizeEllipsis !== false && cp === ELLIPSIS_CODEPOINT) {
       result += "...";
       removedCount++;
-    } else if (options.normalizeFullwidth !== false && isFullwidth(cp)) {
-      result += getFullwidthReplacement(cp);
+    } else if (!isCode && options.normalizeFullwidth !== false && isFullwidth(cp)) {
+      result += escape(getFullwidthReplacement(cp));
       removedCount++;
     } else if (options.replaceConfusables !== false && LATIN_CONFUSABLES.has(cp)) {
       result += LATIN_CONFUSABLES.get(cp);
       removedCount++;
     } else {
-      result += String.fromCodePoint(cp);
+      const char = String.fromCodePoint(cp);
+      if (html && !isCode && options.nfkcNormalize && MARKUP_LOOKALIKES.test(char)) {
+        result += escape(char.normalize("NFKC"));
+      } else {
+        result += html && !isCode ? html.copy(char, text[i + 1]) : char;
+      }
     }
 
     if (cp > 0xffff) {
@@ -579,7 +658,10 @@ export function cleanText(
 
   if (options.nfkcNormalize) {
     try {
-      result = result.normalize("NFKC");
+      // In HTML, the lookalikes that are left belong to code sections and must stay as they are
+      result = html
+        ? result.split(CODE_LOOKALIKES).map((part) => (CODE_LOOKALIKES.test(part) ? part : part.normalize("NFKC"))).join("")
+        : result.normalize("NFKC");
     } catch {
       // Fallback if normalize not supported
     }

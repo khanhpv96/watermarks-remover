@@ -1,3 +1,4 @@
+import DOMPurify from "dompurify";
 import TurndownService from "turndown";
 import { marked } from "marked";
 
@@ -34,22 +35,12 @@ export function markdownToHtml(markdown: string): string {
   }
 }
 
-export function toPlainText(input: string, isHtml: boolean = false): string {
-  if (!input) return "";
-  if (isHtml) {
-    // If it's HTML, convert to text via DOMParser if in browser
-    if (typeof window !== "undefined") {
-      const doc = new DOMParser().parseFromString(input, "text/html");
-      return doc.body.textContent || "";
-    }
-    return input.replace(/<[^>]+>/g, "");
-  } else {
-    // If it's Markdown, parse to HTML then strip
-    const html = markdownToHtml(input);
-    if (typeof window !== "undefined") {
-      const doc = new DOMParser().parseFromString(html, "text/html");
-      return doc.body.textContent || "";
-    }
-    return html.replace(/<[^>]+>/g, "");
-  }
+export function textToHtml(text: string): string {
+  const escaped = text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return `<p>${escaped.replace(/\n\n/g, "</p><p>").replace(/\n/g, "<br/>")}</p>`;
+}
+
+/** Pasted content is untrusted: keep its formatting, but drop scripts, event handlers and page-wide styles. */
+export function toSafePreviewHtml(html: string): string {
+  return DOMPurify.sanitize(html, { FORBID_TAGS: ["style"] });
 }

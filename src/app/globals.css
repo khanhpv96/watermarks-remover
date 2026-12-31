@@ -33,6 +33,11 @@ body {
 }
 
 /* Article / WordPress Rich Text Typography Renderer */
+/* Keeps pasted content with position: fixed inside the preview box */
+.article-preview {
+  contain: paint;
+}
+
 .article-preview h1 {
   font-size: 1.5rem;
   font-weight: 700;

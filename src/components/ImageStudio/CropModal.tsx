@@ -10,6 +10,8 @@ interface CropModalProps {
   isOpen: boolean;
   onClose: () => void;
   imageSrc: string;
+  imageWidth: number;
+  imageHeight: number;
   initialCropArea?: Area | null;
   onApplyCrop: (croppedArea: Area | null, aspectType: AspectRatioType) => void;
 }
@@ -18,6 +20,8 @@ export function CropModal({
   isOpen,
   onClose,
   imageSrc,
+  imageWidth,
+  imageHeight,
   initialCropArea,
   onApplyCrop,
 }: CropModalProps) {
@@ -37,7 +41,8 @@ export function CropModal({
   };
 
   const handleApply = () => {
-    onApplyCrop(tempCroppedArea, aspectType);
+    const isFullImage = tempCroppedArea?.width === imageWidth && tempCroppedArea?.height === imageHeight;
+    onApplyCrop(isFullImage ? null : tempCroppedArea, aspectType);
     onClose();
   };
 
@@ -83,7 +88,7 @@ export function CropModal({
               image={imageSrc}
               crop={crop}
               zoom={zoom}
-              aspect={numericAspect}
+              aspect={numericAspect ?? imageWidth / imageHeight}
               onCropChange={setCrop}
               onCropComplete={onCropComplete}
               onZoomChange={setZoom}

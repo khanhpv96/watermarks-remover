@@ -17,7 +17,10 @@ export default function HomePage() {
       {/* Main Content Viewport */}
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-5 sm:py-6">
         {activeTab === "image" && <ImageStudio />}
-        {activeTab === "video" && <VideoStudio />}
+        {/* Stays mounted so that switching tabs does not cancel a running export */}
+        <div hidden={activeTab !== "video"}>
+          <VideoStudio isActive={activeTab === "video"} />
+        </div>
         {activeTab === "content" && <ContentStudio />}
       </main>
     </div>

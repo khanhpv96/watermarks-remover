@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "clsx": "^2.1.1",
+    "dompurify": "^3.5.2",
     "lucide-react": "^0.474.0",
     "marked": "^15.0.6",
     "mediabunny": "1.46.0",

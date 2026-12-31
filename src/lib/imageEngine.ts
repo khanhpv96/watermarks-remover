@@ -5,6 +5,7 @@
 
 import { CameraProfileKey, injectExifToJpegBlob } from "./exifEngine";
 import { removeGeminiLogo } from "./geminiLogoEngine";
+import type { LogoStatus } from "./logoDetection";
 
 export type ExportFormat = "image/avif" | "image/webp" | "image/png" | "image/jpeg";
 
@@ -16,7 +17,9 @@ export interface CropArea {
 }
 
 export interface ProcessImageOptions {
+  signal?: AbortSignal; // Stops the logo analysis when its result is no longer needed
   removeLogo?: boolean; // Detects and removes the visible Gemini sparkle logo
+  forceLogoRemoval?: boolean; // Removes the logo even when the match is uncertain
   cropArea?: CropArea | null;
   targetWidth?: number;
   targetHeight?: number;
@@ -29,7 +32,7 @@ export interface ProcessImageOptions {
 }
 
 export interface ProcessResult {
-  logoRemoved: boolean;
+  logoStatus: LogoStatus | null; // null when logo removal was not requested
   blob: Blob;
   dataUrl: string;
   width: number;
@@ -38,6 +41,7 @@ export interface ProcessResult {
   newSize: number;
   savedPercentage: number;
   format: ExportFormat;
+  requestedFormat: ExportFormat; // Differs from format when the browser cannot encode the requested one
 }
 
 /**
@@ -69,9 +73,9 @@ export async function processImage(
   const img = typeof imageSource === "string" ? await createImage(imageSource) : imageSource;
 
   // Logo detection depends on the original dimensions, so it runs before crop and resize
-  const { image: source, removed: logoRemoved } = options.removeLogo
-    ? await removeGeminiLogo(img)
-    : { image: img, removed: false };
+  const { image: source, status: logoStatus } = options.removeLogo
+    ? await removeGeminiLogo(img, { force: options.forceLogoRemoval, signal: options.signal })
+    : { image: img, status: null };
 
   // 1. Calculate Crop Source Coordinates
   let cropX = options.cropArea?.x ?? 0;
@@ -115,6 +119,7 @@ export async function processImage(
 
   // Draw cropped and scaled image onto clean canvas
   ctx.drawImage(source, cropX, cropY, cropW, cropH, 0, 0, finalWidth, finalHeight);
+  if ("close" in source) source.close(); // Holds the full uncompressed image until closed
 
   // 4. Analog Film Grain / Sensor Noise (Luminance-aware, khử chất bóng nhựa AI & bẻ gãy SynthID)
   if (options.grainIntensity && options.grainIntensity > 0) {
@@ -162,65 +167,42 @@ export async function processImage(
     }
   }
 
-  // 6. Convert to Blob & Inject EXIF if applicable
+  // 6. Encode. Browsers silently return PNG for formats they cannot encode, so check the actual type
+  let blob = await encodeCanvas(canvas, options.format, options.quality);
+  if (blob.type !== options.format) {
+    blob = await encodeCanvas(canvas, "image/webp", options.quality);
+  }
+
+  // If format is JPEG and camera profile chosen, inject realistic EXIF
+  if (blob.type === "image/jpeg" && options.cameraProfile && options.cameraProfile !== "none") {
+    try {
+      blob = await injectExifToJpegBlob(blob, options.cameraProfile, finalWidth, finalHeight);
+    } catch (err) {
+      console.warn("EXIF injection warning:", err);
+    }
+  }
+
+  return {
+    logoStatus,
+    blob,
+    dataUrl: URL.createObjectURL(blob),
+    width: finalWidth,
+    height: finalHeight,
+    originalSize: originalFileSize,
+    newSize: blob.size,
+    savedPercentage:
+      originalFileSize > 0 ? Math.max(0, Math.round(((originalFileSize - blob.size) / originalFileSize) * 100)) : 0,
+    format: blob.type as ExportFormat,
+    requestedFormat: options.format,
+  };
+}
+
+function encodeCanvas(canvas: HTMLCanvasElement, format: ExportFormat, quality: number): Promise<Blob> {
   return new Promise((resolve, reject) => {
     canvas.toBlob(
-      async (rawBlob) => {
-        if (!rawBlob) {
-          // Fallback if browser doesn't support target format (e.g. AVIF in older browser -> WebP)
-          canvas.toBlob(
-            (fallbackBlob) => {
-              if (!fallbackBlob) {
-                reject(new Error("Canvas export failed."));
-                return;
-              }
-              const dataUrl = URL.createObjectURL(fallbackBlob);
-              const saved = originalFileSize > 0 ? Math.max(0, Math.round(((originalFileSize - fallbackBlob.size) / originalFileSize) * 100)) : 0;
-              resolve({
-                logoRemoved,
-                blob: fallbackBlob,
-                dataUrl,
-                width: finalWidth,
-                height: finalHeight,
-                originalSize: originalFileSize,
-                newSize: fallbackBlob.size,
-                savedPercentage: saved,
-                format: "image/webp",
-              });
-            },
-            "image/webp",
-            options.quality
-          );
-          return;
-        }
-
-        // If format is JPEG and camera profile chosen, inject realistic EXIF
-        let finalBlob = rawBlob;
-        if (options.format === "image/jpeg" && options.cameraProfile && options.cameraProfile !== "none") {
-          try {
-            finalBlob = await injectExifToJpegBlob(rawBlob, options.cameraProfile, finalWidth, finalHeight);
-          } catch (err) {
-            console.warn("EXIF injection warning:", err);
-          }
-        }
-
-        const dataUrl = URL.createObjectURL(finalBlob);
-        const saved = originalFileSize > 0 ? Math.max(0, Math.round(((originalFileSize - finalBlob.size) / originalFileSize) * 100)) : 0;
-
-        resolve({
-          logoRemoved,
-          blob: finalBlob,
-          dataUrl,
-          width: finalWidth,
-          height: finalHeight,
-          originalSize: originalFileSize,
-          newSize: finalBlob.size,
-          savedPercentage: saved,
-          format: options.format,
-        });
-      },
-      options.format,
-      options.quality
+      (blob) => (blob ? resolve(blob) : reject(new Error("Canvas export failed."))),
+      format,
+      quality
     );
   });
 }
@@ -229,9 +211,8 @@ export async function processImage(
  * Converts any string (with Vietnamese accents, spaces, special chars) into a clean URL/filename-friendly slug.
  * Example: "Ảnh gốc đẹp" -> "anh-goc-dep"
  */
-export function slugifyFileName(str: string): string {
-  if (!str || !str.trim()) return "image-clean";
-  return str
+export function slugifyFileName(str: string, fallback: string = "image-clean"): string {
+  const slug = str
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "") // remove diacritics
     .replace(/đ/g, "d")
@@ -240,6 +221,7 @@ export function slugifyFileName(str: string): string {
     .trim()
     .replace(/[^a-z0-9]+/g, "-") // replace non-alphanumeric chars with -
     .replace(/^-+|-+$/g, ""); // trim leading/trailing dashes
+  return slug || fallback; // names without Latin characters leave nothing behind
 }
 
 /**

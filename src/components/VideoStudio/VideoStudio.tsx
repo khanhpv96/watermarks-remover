@@ -23,7 +23,7 @@ const ERROR_LABELS = {
     "Không nhận ra logo Gemini/Veo trong video này. Hãy dùng file gốc tải từ Gemini hoặc Flow, chưa cắt hay đổi kích thước.",
 };
 
-export function VideoStudio() {
+export function VideoStudio({ isActive }: { isActive: boolean }) {
   const [file, setFile] = useState<File | null>(null);
   const [originalUrl, setOriginalUrl] = useState<string | null>(null);
   const [result, setResult] = useState<VideoLogoResult | null>(null);
@@ -34,10 +34,16 @@ export function VideoStudio() {
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const controllerRef = useRef<AbortController | null>(null);
+  const playersRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => () => controllerRef.current?.abort(), []);
   useEffect(() => () => { if (originalUrl) URL.revokeObjectURL(originalUrl); }, [originalUrl]);
   useEffect(() => () => { if (resultUrl) URL.revokeObjectURL(resultUrl); }, [resultUrl]);
+
+  // The tab stays mounted while hidden, so stop playback when the user leaves it
+  useEffect(() => {
+    if (!isActive) playersRef.current?.querySelectorAll("video").forEach((video) => video.pause());
+  }, [isActive]);
 
   const loadFile = useCallback((next: File | null) => {
     controllerRef.current?.abort();
@@ -92,7 +98,7 @@ export function VideoStudio() {
 
   const isProcessing = progress !== null;
   const percent = Math.round((progress?.progress ?? 0) * 100);
-  const downloadName = `${slugifyFileName(file?.name.replace(/\.[^/.]+$/, "") || "video")}-clean.mp4`;
+  const downloadName = `${slugifyFileName(file?.name.replace(/\.[^/.]+$/, "") ?? "", "video")}-clean.mp4`;
 
   const errorBox = error && (
     <p role="alert" className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
@@ -160,7 +166,7 @@ export function VideoStudio() {
         </button>
       </div>
 
-      <div className={`grid gap-3 ${resultUrl ? "sm:grid-cols-2" : ""}`}>
+      <div ref={playersRef} className={`grid gap-3 ${resultUrl ? "sm:grid-cols-2" : ""}`}>
         <figure className="space-y-1.5">
           <video src={originalUrl} controls playsInline className="w-full max-h-[60vh] rounded-lg bg-zinc-950" />
           <figcaption className="text-xs text-zinc-500 text-center">Video gốc</figcaption>

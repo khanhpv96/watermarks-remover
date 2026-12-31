@@ -10,10 +10,10 @@
 - **Nạp ảnh linh hoạt**: Chọn tệp từ máy, kéo thả trực tiếp hoặc bấm `Ctrl + V` / `Cmd + V` để paste ảnh chụp màn hình từ clipboard.
 - **Cắt ảnh (Crop Presets)**: Hỗ trợ các tỉ lệ chuẩn: `Tự do`, `1:1` (Avatar/Vuông), `16:9` (YouTube/Cover), `9:16` (Story/TikTok/Reels), `4:3`, `3:2`.
 - **Resize & Tỷ lệ khung hình**: Tùy chỉnh chiều rộng/cao, bật/tắt khóa tỷ lệ (Aspect Ratio Lock), nút scale nhanh (25%, 50%, 75%, 100%, 200%).
-- **Xóa logo Gemini (✦)**: Tự nhận diện và khôi phục vùng ảnh dưới logo trước khi cắt/resize. Cần ảnh gốc chưa cắt hoặc đổi kích thước.
+- **Xóa logo Gemini (✦)**: Tự nhận diện và khôi phục vùng ảnh dưới logo trước khi cắt/resize. Cần ảnh gốc chưa cắt hoặc đổi kích thước. Khi không chắc ảnh có logo, app giữ nguyên ảnh và hỏi trước khi xóa.
 - **Xóa 100% Metadata & Watermark AI**: Tự động triệt tiêu vĩnh viễn mọi khối `C2PA`, `EXIF`, `XMP`, `JUMB` qua Canvas raw pixel engine.
 - **Pixel Jitter**: Tùy chọn phân tán vi nhiễu vô hình để vô hiệu hóa chữ ký điểm ảnh sinh bởi AI steganography.
-- **Nén & Xuất đa định dạng**: Chuyển đổi sang **AVIF**, **WebP**, **PNG**, **JPG** kèm thanh trượt điều chỉnh chất lượng và tính toán % dung lượng tiết kiệm.
+- **Nén & Xuất đa định dạng**: Chuyển đổi sang **AVIF**, **WebP**, **PNG**, **JPG** kèm thanh trượt điều chỉnh chất lượng và tính toán % dung lượng tiết kiệm. Trình duyệt không xuất được AVIF sẽ tự chuyển sang WebP hoặc PNG và báo cho người dùng.
 - **So sánh trực quan Before / After**: Thanh trượt so sánh ảnh gốc và ảnh đã làm sạch.
 
 ---
